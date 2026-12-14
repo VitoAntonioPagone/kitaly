@@ -449,5 +449,24 @@ class PaymentsTest(unittest.TestCase):
         self.assertEqual(self.add_to_cart(self.shirt_id).status_code,409)
         self.assertNotIn(b'data-cart-add',self.client.get(f'/shirt/{self.shirt_id}',follow_redirects=True).data)
 
+    def test_paid_webhook_sends_order_confirmation_email_once(self):
+        self.app.config.update(SMTP_HOST='smtp.example.com', SMTP_PORT='587',
+                               SMTP_USER='store@example.com', SMTP_FROM='store@example.com',
+                               SMTP_PASSWORD='test-only', SMTP_OAUTH_CLIENT_ID='', SMTP_OAUTH_TOKEN_FILE='')
+        with patch('app.dispatch_mail.smtplib.SMTP') as smtp_cls:
+            smtp = smtp_cls.return_value
+            smtp.send_message.return_value = {}
+            self.start()
+            self.assertEqual(self.pay().status_code, 200)
+            self.assertEqual(self.pay().status_code, 200)
+            self.assertEqual(smtp.send_message.call_count, 1)
+            msg = smtp.send_message.call_args.args[0]
+            self.assertEqual(msg['To'], 'buyer@example.com')
+            self.assertIn('confirmed', msg['Subject'])
+        with self.app.app_context():
+            order = self.Order.query.one()
+            self.assertEqual(order.confirmation_email_state, 'sent')
+            self.assertIsNotNone(order.confirmation_email_sent_at)
+
 if __name__ == '__main__':
     unittest.main()

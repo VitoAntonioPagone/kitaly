@@ -177,3 +177,21 @@ class DispatchTest(unittest.TestCase):
         self.post('send-dispatch')
         message=self.smtp.send_message.call_args.args[0]
         self.assertIn('Italy Nike 1998',message.get_body(preferencelist=('plain',)).get_content())
+
+    def test_order_confirmation_message_matches_kitaly_ui_and_escapes_html(self):
+        from app.dispatch_mail import order_confirmation_message
+        with self.app.app_context():
+            order=self.db.session.get(self.Order,self.order_id)
+            order.customer_name='<b>Buyer</b>'
+            order.shipping_details={'name':'Test Buyer','address':{'line1':'10 Downing St','city':'London','postal_code':'SW1A 2AA','country':'GB'}}
+            en_msg=order_confirmation_message(order)
+            self.assertEqual(en_msg['To'],'buyer@example.com')
+            self.assertIn('confirmed',en_msg['Subject'])
+            en_html=en_msg.get_body(preferencelist=('html',)).get_content()
+            for token in ('#f7f3e9','#fffdf7','#171815','#e6db4f','#a53626','KITALY','£40.00','£6.50','£46.50','10 Downing St','United Kingdom','&lt;b&gt;Buyer&lt;/b&gt;'):
+                self.assertIn(token,en_html)
+            self.assertNotIn('<b>Buyer</b>',en_html)
+            order.checkout_params={'locale':'it'}
+            it_msg=order_confirmation_message(order)
+            self.assertIn('Ordine confermato',it_msg['Subject'])
+            self.assertIn('Indirizzo di consegna',it_msg.get_body(preferencelist=('html',)).get_content())

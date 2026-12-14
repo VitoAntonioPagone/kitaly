@@ -239,6 +239,9 @@ class PaymentOrder(db.Model):
     tracking_email_started_at = db.Column(db.DateTime, nullable=True)
     tracking_email_fingerprint = db.Column(db.String(64), nullable=True)
     tracking_email_error = db.Column(db.String(255), nullable=True)
+    confirmation_email_state = db.Column(db.String(20), nullable=False, default='pending')
+    confirmation_email_sent_at = db.Column(db.DateTime, nullable=True)
+    confirmation_email_error = db.Column(db.String(255), nullable=True)
     items = db.relationship('PaymentOrderItem', backref='order', lazy='select',
                             order_by='PaymentOrderItem.shirt_id', cascade='all, delete-orphan')
 

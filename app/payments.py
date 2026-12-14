@@ -175,6 +175,7 @@ def apply_checkout(checkout):
     if order.status == 'paid':
         db.session.commit()
         return order
+    newly_paid = False
     if checkout.get('payment_status') == 'paid':
         expected_total = order.amount_subtotal + order.shipping_amount
         shipping_details = ((checkout.get('collected_information') or {}).get('shipping_details')
@@ -202,6 +203,7 @@ def apply_checkout(checkout):
             order.customer_email = details.get('email')
             order.customer_name = details.get('name')
             order.shipping_details = shipping_details
+            newly_paid = True
     elif checkout.get('status') == 'expired' and order.status not in {'paid', 'review'}:
         order.status = 'expired'
         order.active_shirt_id = None
@@ -210,7 +212,34 @@ def apply_checkout(checkout):
     elif order.status == 'creating':
         order.status = 'pending'
     db.session.commit()
+    if newly_paid and order.customer_email and order.confirmation_email_state == 'pending':
+        _send_order_confirmation_once(order)
     return order
+
+
+def _send_order_confirmation_once(order):
+    from app.dispatch_mail import DispatchMailError, mail_readiness, send_order_confirmation_email
+    if not order.livemode and not current_app.testing:
+        return
+    ready, reason = mail_readiness()
+    if not ready:
+        current_app.logger.warning('Skipping order confirmation email for %s: %s', order.id, reason)
+        return
+    order.confirmation_email_state = 'sending'
+    order.confirmation_email_error = None
+    db.session.commit()
+    try:
+        send_order_confirmation_email(order)
+    except DispatchMailError as error:
+        order.confirmation_email_state = 'unknown' if error.uncertain else 'failed'
+        order.confirmation_email_error = str(error)[:255]
+        db.session.commit()
+        current_app.logger.warning('Order confirmation email failed for %s: %s', order.id, error)
+    else:
+        order.confirmation_email_state = 'sent'
+        order.confirmation_email_sent_at = datetime.utcnow()
+        order.confirmation_email_error = None
+        db.session.commit()
 
 
 def create_checkout(order):
