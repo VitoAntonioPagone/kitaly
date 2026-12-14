@@ -104,7 +104,7 @@ class PaymentsTest(unittest.TestCase):
         self.assertEqual(params['line_items'][0]['price_data']['unit_amount'], 4050)
         self.assertEqual(params['shipping_options'][0]['shipping_rate_data']['fixed_amount'],
                          {'amount': 500, 'currency': 'gbp'})
-        self.assertEqual(params['shipping_address_collection']['allowed_countries'], ['GB', 'IT'])
+        self.assertEqual(params['shipping_address_collection']['allowed_countries'], ['GB'])
         self.assertTrue(params['success_url'].startswith('http://localhost/'))
         self.assertNotIn('payment_method_types', params)
         self.assertEqual(params['adaptive_pricing'], {'enabled': False})
@@ -391,45 +391,53 @@ class PaymentsTest(unittest.TestCase):
             self.assertEqual(self.Order.query.count(),0)
         self.assertEqual(self.add_to_cart(second).status_code,409)
 
-    def test_royal_mail_tariff_uses_subtotal_and_packed_weight_boundaries(self):
+    def test_royal_mail_tariff_is_uk_only(self):
         from app.shipping import delivery_rate
-        self.assertEqual(delivery_rate('GB', 7499, None).amount, 450)
-        self.assertEqual(delivery_rate('GB', 7500, None).amount, 0)
-        for country, light, heavy, days in [
-            ('IT', 1000, 2500, (5, 7)), ('DE', 2000, 2500, (5, 7)),
-            ('US', 2000, 3000, (7, 10)), ('AU', 1500, 3000, (7, 10)),
-        ]:
+        under = delivery_rate('GB', 7499)
+        self.assertEqual(under.amount, 450)
+        self.assertEqual(under.days, (2, 3))
+        self.assertEqual(under.service, 'Royal Mail Tracked 48')
+        free = delivery_rate('GB', 7500)
+        self.assertEqual(free.amount, 0)
+        self.assertEqual(free.days, (2, 3))
+        for country in ('IT', 'DE', 'US', 'AU'):
             with self.subTest(country=country):
-                self.assertEqual(delivery_rate(country, 10000, 999).amount, light)
-                self.assertEqual(delivery_rate(country, 10000, 1000).amount, heavy)
-                self.assertEqual(delivery_rate(country, 10000, 1000).days, days)
+                self.assertIsNone(delivery_rate(country, 10000, 999))
 
-    def test_royal_mail_checkout_requires_a_quote_and_locks_in_country(self):
-        self.app.config.update(ROYAL_MAIL_CHECKOUT=True, SHIPPING_PACKAGING_GRAMS='100',
-                               STRIPE_SHIPPING_COUNTRIES='GB,IT,DE,US')
+    def test_royal_mail_checkout_is_uk_only_and_rejects_other_countries(self):
+        self.app.config.update(ROYAL_MAIL_CHECKOUT=True, STRIPE_SHIPPING_COUNTRIES='GB,IT,DE,US')
         self.add_to_cart(self.shirt_id)
         path = '/cart/checkout'
-        self.assertEqual(self.client.post(path, data=dict(self.token(), country='US')).status_code, 400)
-        response = self.client.post(path, data=dict(self.token(), country='DE'))
-        self.assertIn('country=DE', response.location)
+        for country in ('US', 'DE', 'IT'):
+            with self.subTest(country=country):
+                self.assertEqual(self.client.post(path, data=dict(self.token(), country=country)).status_code, 400)
         self.sessions.create.assert_not_called()
-        with self.app.app_context():
-            self.assertEqual(self.Order.query.count(), 0)
-            self.db.session.get(self.Shirt, self.shirt_id).shipping_weight_grams = 900
-            self.db.session.commit()
         cart = self.client.get('/cart?country=DE').get_data(as_text=True)
-        self.assertIn('£25.00', cart)
-        self.assertIn('£65.50', cart)
-        self.assertIn('recipient is responsible', cart)
-        self.assertNotIn('value="US"', cart)
-        self.assertEqual(self.client.post(path, data=dict(self.token(), country='DE', shipping_amount=1)).status_code, 303)
+        self.assertIn('£4.50', cart)
+        self.assertIn('£45.00', cart)
+        self.assertIn('UK delivery only', cart)
+        self.assertNotIn('id="cart-country"', cart)
+        self.assertNotIn('recipient is responsible', cart)
+        self.assertEqual(self.client.post(path, data=dict(self.token(), country='GB', shipping_amount=1)).status_code, 303)
         params = self.sessions.create.call_args.args[0]
-        self.assertEqual(params['shipping_address_collection']['allowed_countries'], ['DE'])
-        self.assertEqual(params['shipping_options'][0]['shipping_rate_data']['fixed_amount']['amount'], 2500)
-        self.assertEqual(self.pay().status_code, 200)  # Wrong destination goes to review.
+        self.assertEqual(params['shipping_address_collection']['allowed_countries'], ['GB'])
+        self.assertEqual(params['shipping_options'][0]['shipping_rate_data']['fixed_amount']['amount'], 450)
+        self.assertEqual(self.pay(collected_information={'shipping_details': {'name': 'Buyer',
+                                  'address': {'line1': '1 Street', 'country': 'DE'}}}).status_code, 200)
         with self.app.app_context():
             self.assertEqual(self.Order.query.one().status, 'review')
             self.assertFalse(self.db.session.get(self.Shirt, self.shirt_id).sold)
+
+    def test_delivery_pages_show_uk_shipping_only(self):
+        for path in ('/delivery', '/delivery?lang=it', f'/shirt/{self.shirt_id}', f'/shirt/{self.shirt_id}?lang=it'):
+            with self.subTest(path=path):
+                page = self.client.get(path, follow_redirects=True).get_data(as_text=True)
+                self.assertIn('Royal Mail Tracked 48', page)
+                self.assertNotIn('International Tracked', page)
+                self.assertNotIn('import duties', page)
+                self.assertNotIn('spese di sdoganamento', page)
+                self.assertNotIn('Stati Uniti', page)
+                self.assertNotIn('United States', page)
 
     def test_card_and_product_cart_buttons_and_sold_gating(self):
         for path in ['/catalogue',f'/shirt/{self.shirt_id}']:

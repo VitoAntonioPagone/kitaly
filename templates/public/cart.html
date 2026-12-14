@@ -31,38 +31,21 @@
         {% endfor %}
     </div><aside class="cart-summary">
         <h2>{{ 'Riepilogo ordine' if italian else 'Order summary' }}</h2>
-        {% if use_tariff and country_options and valid_items %}
-        <form method="get" class="cart-destination">
-            {% if italian %}<input type="hidden" name="lang" value="it">{% endif %}
-            <label for="cart-country">{{ 'Destinazione' if italian else 'Delivery destination' }}</label>
-            <select id="cart-country" name="country" required>
-                <option value="">{{ 'Seleziona un paese' if italian else 'Select a country' }}</option>
-                {% for code, name in country_options %}<option value="{{ code }}" {% if country == code %}selected{% endif %}>{{ name }}</option>{% endfor %}
-            </select>
-            <button type="submit">{{ 'Aggiorna' if italian else 'Update' }}</button>
-            {% if request.args.get('lang') %}<input type="hidden" name="lang" value="{{ 'it' if italian else 'en' }}">{% endif %}
-        </form>
-        {% endif %}
         <dl>
             <div><dt>{{ 'Subtotale' if italian else 'Subtotal' }}</dt><dd>{{ (subtotal|money_in_currency(currency) if use_tariff else subtotal|storefront_price(currency)) }}</dd></div>
             {% if shipping is not none %}
-            <div><dt>{{ 'Spedizione' if italian else 'Delivery' }}</dt><dd>{{ (shipping|money_in_currency(currency) if use_tariff else shipping|storefront_price(currency)) if shipping else ('Gratis' if italian else 'Free') }}</dd></div>
+            <div><dt>{{ 'Spedizione (Regno Unito)' if italian else 'Delivery (UK)' }}</dt><dd>{{ (shipping|money_in_currency(currency) if use_tariff else shipping|storefront_price(currency)) if shipping else ('Gratis' if italian else 'Free') }}</dd></div>
             <div class="cart-total"><dt>{{ 'Totale' if italian else 'Total' }}</dt><dd>{{ (total|money_in_currency(currency) if use_tariff else total|storefront_price(currency)) }}</dd></div>
             {% endif %}
         </dl>
-        {% if country and country != 'GB' %}
-        <p class="cart-summary__note">{{ 'Eventuali dazi, IVA all’importazione e spese di sdoganamento sono a carico del destinatario.' if italian else 'The recipient is responsible for any import duties, taxes and clearance fees.' }}</p>
-        {% endif %}
+        <p class="cart-summary__note">{{ 'Spedizione disponibile solo nel Regno Unito (Royal Mail Tracked 48).' if italian else 'UK delivery only (Royal Mail Tracked 48).' }}</p>
         {% if can_checkout %}
         {% if checkout_total %}<p class="cart-summary__note">Stripe addebiterà {{ checkout_total }}.</p>{% endif %}
         <form method="post" action="{{ url_for('payments.cart_checkout') }}">
             <input type="hidden" name="csrf_token" value="{{ payment_csrf_token() }}">
-            {% if use_tariff %}<input type="hidden" name="country" value="{{ country }}">{% endif %}
+            {% if use_tariff %}<input type="hidden" name="country" value="GB">{% endif %}
             <button class="cart-checkout" type="submit">{{ 'Procedi al pagamento' if italian else 'Checkout' }}<span aria-hidden="true">→</span></button>
         </form>
-        {% elif missing_quote %}
-        <p class="cart-summary__note">{{ 'Contattaci per un preventivo di spedizione.' if italian else 'Contact us for a delivery quote.' }}
-        {% if official_email %}<a href="mailto:{{ official_email }}">{{ 'Scrivici' if italian else 'Email us' }}</a>{% endif %}</p>
         {% elif not valid_items %}
         <p class="cart-unavailable">{{ 'Controlla gli articoli non disponibili prima di procedere.' if italian else 'Review unavailable items before continuing.' }}</p>
         {% endif %}

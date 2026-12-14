@@ -16,13 +16,11 @@ The temporary test delivery fee was £0.00 to a UK test address; it is not the l
 
 ## Royal Mail delivery settings
 
-The current Royal Mail tariff is charged in GBP: £4.50 below £75 and free from £75 in the UK. International quotes use the configured destination and the sum of item weights plus the packaging allowance. Select the destination in the cart; Stripe Checkout accepts addresses in that country only. The previous £6.50 flat rate is available only with `ROYAL_MAIL_CHECKOUT=false` for deployments that need the legacy behavior.
-
-Keep `STRIPE_SHIPPING_COUNTRIES=GB` until international destinations and fulfilment are ready. Enter each item’s weight contribution in admin and set `SHIPPING_PACKAGING_GRAMS` to the standard shipment packaging weight, or to `0` if item weights already include their full share of packaging. Baskets without confirmed weights require an enquiry. Enable individual countries only after checking carrier restrictions, parcel limits and import obligations. Use Delivered Duty Unpaid / DAP for destinations that allow the recipient to pay locally; otherwise arrange a duty-paid quote before taking payment. [Royal Mail’s Europe guidance](https://www.royalmail.com/europeantradeinsights) explains which services and changes to check. For US orders, Royal Mail International Tracked uses Postal Delivered Duties Paid. Agree the prepaid duty and collect it from the customer separately before dispatch; the automatic checkout excludes the US and Puerto Rico. See [Royal Mail’s US business guidance](https://www.royalmail.com/usabusinessupdates?check_logged_in=1) and the [European Commission’s guidance on low-value imports](https://taxation-customs.ec.europa.eu/news/guidance-and-legal-text-temporary-flat-fee-low-value-imports-which-will-apply-until-1-july-2028-2026-06-08_en).
+Kitaly delivers to the UK only (`STRIPE_SHIPPING_COUNTRIES=GB`). The Royal Mail Tracked 48 tariff is charged in GBP: £4.50 below £75 and free from £75. Stripe Checkout accepts UK (`GB`) shipping addresses only. The previous £6.50 flat rate is available only with `ROYAL_MAIL_CHECKOUT=false` for deployments that need the legacy behavior.
 
 ## 1. Decide delivery settings
 
-Select the allowed destinations. With the Royal Mail tariff enabled, delivery is charged once per order in GBP. For legacy flat-rate deployments only, configure `STRIPE_SHIPPING_RATES` with a fee in minor units for each checkout currency.
+With the Royal Mail tariff enabled, UK delivery is charged once per order in GBP. For legacy flat-rate deployments only, configure `STRIPE_SHIPPING_RATES` with a fee in minor units for each checkout currency.
 
 Confirm prices and delivery fees before enabling checkout. Automatic tax calculation and discount codes are disabled. Review your business's pricing/tax requirements before choosing those settings.
 
@@ -41,7 +39,7 @@ STRIPE_SHIPPING_COUNTRIES=GB
 ROYAL_MAIL_CHECKOUT=true
 ```
 
-The settings above enable the £4.50 UK fee with free delivery from £75. Country codes use ISO alpha-2 codes, e.g. `GB,IT,CH`, and must be supported by Stripe Checkout. The Royal Mail tariff and checkout are in GBP. Non-GBP listings remain available by enquiry. Checkout requires a positive public price from 0.50 through 999,999.99 in the product currency; products without a price and sold/hidden products cannot be purchased.
+The settings above enable the £4.50 UK fee with free delivery from £75. Delivery is restricted to the UK (`GB`). The Royal Mail tariff and checkout are in GBP. Non-GBP listings remain available by enquiry. Checkout requires a positive public price from 0.50 through 999,999.99 in the product currency; products without a price and sold/hidden products cannot be purchased.
 
 Install dependencies and apply the new migration against the intended local/test database:
 

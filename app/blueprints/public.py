@@ -8,7 +8,6 @@ from babel.numbers import get_currency_symbol
 from sqlalchemy import or_, and_, case, func, cast, Integer
 from sqlalchemy.orm import selectinload
 from app.models import Shirt
-from app.shipping import INTERNATIONAL
 from app.openrouter import get_or_translate_description, get_or_translate_condition_notes
 from app.utils import build_shirt_slug, size_sort_key, team_name_localized_value
 
@@ -423,7 +422,6 @@ def shirt_detail(shirt_id, slug=None):
         locale=locale,
         display_description=display_description,
         display_condition_notes=display_condition_notes,
-        international_delivery=INTERNATIONAL,
         item_email_subject=(f"Informazioni — {display_name}" if locale == 'it' else f"Enquiry — {display_name}"),
         photo_email_subject=(f"Foto aggiuntive - {display_name}" if locale == 'it'
                              else f"Supplementary pictures - {display_name}"),
@@ -448,7 +446,6 @@ def honeypot():
 def delivery_information():
     locale = str(get_locale() or 'en')
     return render_template('public/page.html', locale=locale, delivery_page=True,
-                           international_delivery=INTERNATIONAL,
                            page_title='Spedizione' if locale == 'it' else 'Delivery')
 
 

@@ -12,11 +12,10 @@ import stripe
 from flask import (Blueprint, abort, current_app, flash, redirect, render_template,
                    request, session, url_for, jsonify)
 from flask_babel import format_currency, get_locale
-from babel import Locale
 from sqlalchemy.exc import IntegrityError
 
 from app.models import db, PaymentOrder, PaymentOrderItem, Shirt
-from app.shipping import delivery_rate
+from app.shipping import UK_COUNTRY, delivery_rate
 
 payments_bp = Blueprint('payments', __name__)
 SUPPORTED_CURRENCIES = {'GBP', 'EUR', 'CHF', 'USD'}
@@ -38,10 +37,11 @@ def payment_settings():
         raise ValueError('Set STRIPE_WEBHOOK_SECRET for the matching Stripe endpoint.')
     countries = [c.strip().upper() for c in config['STRIPE_SHIPPING_COUNTRIES'].split(',') if c.strip()]
     if not countries or any(len(c) != 2 or not c.isascii() or not c.isalpha() for c in countries):
-        raise ValueError('Set STRIPE_SHIPPING_COUNTRIES to supported two-letter country codes.')
+        raise ValueError('Set STRIPE_SHIPPING_COUNTRIES to GB.')
+    if UK_COUNTRY not in countries:
+        raise ValueError('Only UK (GB) shipping is supported.')
+    countries = [UK_COUNTRY]
     if config['ROYAL_MAIL_CHECKOUT']:
-        if not royal_mail_countries(countries):
-            raise ValueError('Configure a destination other than the United States for automatic checkout.')
         return base, countries, {}, live
     try:
         rates = json.loads(config['STRIPE_SHIPPING_RATES'])
@@ -99,21 +99,11 @@ def can_purchase(shirt):
 
 
 def royal_mail_countries(countries):
-    # Royal Mail prepays US duties. Orders there need a separate quote to
-    # recover the duties from the recipient before dispatch.
-    return list(dict.fromkeys(country for country in countries if country not in {'US', 'PR'}))
+    return [UK_COUNTRY] if UK_COUNTRY in countries else []
 
 
-def quote_delivery(country, subtotal, shirts):
-    if country == 'GB':
-        return delivery_rate(country, subtotal, None)
-    weights = [shirt.shipping_weight_grams for shirt in shirts]
-    packaging = str(current_app.config['SHIPPING_PACKAGING_GRAMS']).strip()
-    if not packaging.isascii() or not packaging.isdecimal() or len(packaging) > 6 or any(
-        weight is None or weight <= 0 for weight in weights
-    ):
-        return None
-    return delivery_rate(country, subtotal, sum(weights) + int(packaging))
+def quote_delivery(country, subtotal, shirts=None):
+    return delivery_rate(country, subtotal)
 
 
 def checkout_parameters(order, countries, base, delivery=None):
@@ -269,14 +259,8 @@ def cart():
     subtotal = sum(int(Decimal(shirt.public_price) * 100) for shirt in available)
     can_checkout = bool(available) and len(available) == len(ids) and len(currencies) == 1
     use_tariff = current_app.config['ROYAL_MAIL_CHECKOUT']
-    countries = royal_mail_countries(payment_settings()[1]) if use_tariff and payments_ready() else []
-    territories = Locale.parse('it' if italian else 'en').territories
-    country_options = sorted(((code, territories.get(code, code)) for code in countries),
-                             key=lambda option: (option[0] != 'GB', option[1]))
-    country = request.args.get('country', 'GB' if 'GB' in countries else '').strip().upper()
-    if country not in countries:
-        country = ''
-    delivery = quote_delivery(country, subtotal, available) if can_checkout and country else None
+    country = UK_COUNTRY
+    delivery = quote_delivery(country, subtotal, available) if can_checkout and use_tariff else None
     shipping = (delivery.amount if delivery else None) if use_tariff else (
         payment_settings()[2].get(currency, 0) if can_checkout else None
     )
@@ -286,8 +270,7 @@ def cart():
                            subtotal=Decimal(subtotal) / 100,
                            shipping=Decimal(shipping) / 100 if shipping is not None else None,
                            total=total, currency=currency, checkout_total=checkout_total,
-                           country=country, country_options=country_options, use_tariff=use_tariff,
-                           missing_quote=can_checkout and bool(country) and delivery is None,
+                           country=country, use_tariff=use_tariff,
                            valid_items=can_checkout, can_checkout=can_checkout and shipping is not None)
 
 
@@ -381,19 +364,11 @@ def checkout_items(ids):
     amount = sum(int(Decimal(shirt.public_price) * 100) for shirt in shirts)
     delivery = None
     if current_app.config['ROYAL_MAIL_CHECKOUT']:
-        countries = royal_mail_countries(countries)
-        # The direct legacy route can fall back to UK. The basket must submit
-        # the destination the customer saw when they reviewed the price.
-        default = 'GB' if request.endpoint == 'payments.checkout' else ''
-        country = request.form.get('country', default).strip().upper()
-        if country not in countries:
+        country = request.form.get('country', UK_COUNTRY).strip().upper()
+        if country != UK_COUNTRY:
             abort(400)
-        delivery = quote_delivery(country, amount, shirts)
-        if delivery is None:
-            flash('Contattaci per un preventivo di spedizione.' if str(get_locale()) == 'it'
-                  else 'Contact us for a delivery quote.', 'error')
-            return redirect(url_for('payments.cart', country=country), code=303)
-        countries = [country]
+        delivery = quote_delivery(UK_COUNTRY, amount, shirts)
+        countries = [UK_COUNTRY]
     shipping_amount = delivery.amount if delivery else rates[first.price_currency]
     if amount + shipping_amount > 99999999:
         abort(409)
